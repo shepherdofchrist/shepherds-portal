@@ -33,7 +33,7 @@
   async function run(fn, quiet) {
     if (!quiet) busy(true);
     try { return await fn(); }
-    catch (e) { toast(e.message, true); }
+    catch (e) { if (!(e.expired && !$('#reconnectBar').classList.contains('hidden'))) toast(e.message, true); }
     finally { if (!quiet) busy(false); }
   }
   $$('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
@@ -101,12 +101,17 @@
   async function api(action, data) {
     try { return await DB.run(action, data); }
     catch (e) {
-      if (e.expired) { if (KIOSK) $('#kioskConnect').classList.remove('hidden'); else { DB.expire(); showLogin('Session ended. Tap Continue to go back in.'); } }
+      if (e.expired) {
+        if (KIOSK) $('#kioskConnect').classList.remove('hidden');
+        else if (DB.savedHint()) $('#reconnectBar').classList.remove('hidden'); // stay signed in, just ask for a tap
+        else { DB.expire(); showLogin('Session ended. Tap Continue to go back in.'); }
+      }
       throw e;
     }
   }
   async function refresh() {
     Object.assign(S, await api('load'));
+    $('#reconnectBar').classList.add('hidden');
     if (!KIOSK) try { localStorage.setItem(CACHE_KEY, JSON.stringify(S)); } catch (e) {}
     renderAll();
   }
@@ -141,6 +146,8 @@
     $('#googleBtn').innerHTML = '<span class="g">G</span> ' + (h ? 'Continue as ' + esc(h) : 'Continue with Google');
     if (h) { $$('#loginTabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === 'admin')); $('#leaderLogin').classList.add('hidden'); $('#adminLogin').classList.remove('hidden'); }
   }
+  $('#reconnectBtn').onclick = () => run(async () => { await DB.ensureToken(); await refresh(); });
+  window.addEventListener('google-renewed', () => { if (!$('#reconnectBar').classList.contains('hidden')) run(refresh, true); });
   $('#reloadBtn').onclick = () => run(async () => { await refresh(); toast('Up to date'); });
   $('[data-nav=admin]').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -211,6 +218,29 @@
       if (names.includes(keep)) sel.value = keep;
     });
   }
+  const OTHER = '__other__';
+  const upClean = v => String(v ?? '').replace(/\s+/g, ' ').trim().toUpperCase();
+  function fillDeptSelects() {
+    const depts = [...new Set(S.visitors.map(v => upClean(v.department)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    $$('select[data-dept]').forEach(sel => {
+      const keep = sel.value;
+      sel.innerHTML = '<option value="">Department —</option>' + depts.map(d => `<option>${esc(d)}</option>`).join('') + `<option value="${OTHER}">Other (type new)…</option>`;
+      sel.value = depts.includes(keep) || keep === OTHER ? keep : '';
+      showDeptOther(sel);
+    });
+  }
+  function showDeptOther(sel) {
+    const other = sel.form.elements.departmentOther;
+    other.classList.toggle('hidden', sel.value !== OTHER);
+    other.required = sel.value === OTHER;
+    if (sel.value === OTHER) setTimeout(() => other.focus(), 0); else other.value = '';
+  }
+  function setDept(f, value) {
+    const sel = f.elements.department, v = upClean(value);
+    if (v && ![...sel.options].some(o => o.value === v)) sel.add(new Option(v, v), sel.options[sel.options.length - 1]);
+    sel.value = v; showDeptOther(sel);
+  }
+  document.addEventListener('change', e => { if (e.target.matches('select[data-dept]')) showDeptOther(e.target); });
   let leaderTarget = null;
   document.addEventListener('change', e => {
     if (e.target.matches('select[data-leaders]') && e.target.value === NEW_LEADER) { e.target.value = ''; openLeader(null, e.target); }
@@ -218,7 +248,11 @@
 
   /* ---------- visitor forms ---------- */
   function wireAge(f) { f.birthday.addEventListener('change', () => f.age.value = DB.ageFrom(f.birthday.value)); }
-  function visitorFrom(f) { const d = Object.fromEntries(new FormData(f)); return Object.assign(d, { name: DB.joinName(d.last, d.first) }); }
+  function visitorFrom(f) {
+    const { departmentOther, ...d } = Object.fromEntries(new FormData(f));
+    if (d.department === OTHER) d.department = departmentOther;
+    return Object.assign(d, { name: DB.joinName(d.last, d.first) });
+  }
   // Registration page
   const rf = $('#regForm'); wireAge(rf);
   rf.addEventListener('submit', e => {
@@ -227,7 +261,7 @@
     run(async () => {
       const r = await api('saveVisitor', { visitor });
       if (mark) await api('checkIn', { name: r.name, date: today() });
-      rf.reset(); rf.markPresent.checked = true;
+      rf.reset(); rf.markPresent.checked = true; showDeptOther(rf.department);
       toast(r.name + (mark ? ' registered & present' : ' registered'));
       await refresh();
     });
@@ -236,10 +270,11 @@
   const vf = $('#visitorForm'); wireAge(vf);
   let visitorEditing = '', fromStation = false;
   function openVisitor(v, prefillName, station) {
-    vf.reset(); visitorEditing = v?.name || ''; fromStation = !!station;
+    vf.reset(); showDeptOther(vf.department); visitorEditing = v?.name || ''; fromStation = !!station;
     if (v) {
       const n = DB.splitName(v.name); vf.last.value = n.last; vf.first.value = n.first;
       ['address', 'contact', 'facebook', 'invitedBy'].forEach(k => vf.elements[k].value = v[k] || '');
+      vf.gender.value = upClean(v.gender); setDept(vf, v.department);
       vf.leader.value = S.leaders.some(l => l.name === v.leader) ? v.leader : '';
       vf.birthday.value = toDateInput(v.birthday); vf.age.value = DB.ageFrom(vf.birthday.value) || v.age || '';
     } else if (prefillName) {
@@ -278,6 +313,7 @@
     if (src) {
       const n = DB.splitName(src.name); lf.last.value = n.last; lf.first.value = n.first;
       ['address', 'contact'].forEach(k => lf.elements[k].value = src[k] || '');
+      lf.gender.value = upClean(src.gender);
       lf.birthday.value = toDateInput(src.birthday);
     }
     $('#leaderTitleDlg').textContent = l ? 'Edit leader' : 'New leader';
@@ -421,10 +457,10 @@
     $('#visitorTotal').textContent = list.length + ' of ' + S.visitors.length;
     const isLeader = n => S.leaders.some(l => norm(l.name) === norm(n));
     $('#visitorTable').innerHTML = list.length
-      ? '<thead><tr><th>Name</th><th>Contact</th><th>Facebook</th><th>Birthday</th><th>Age</th><th>Invited by</th><th>Leader</th><th></th></tr></thead><tbody>' +
+      ? '<thead><tr><th>Name</th><th>Contact</th><th>Facebook</th><th>Birthday</th><th>Age</th><th>Gender</th><th>Invited by</th><th>Department</th><th>Leader</th><th></th></tr></thead><tbody>' +
         list.map(v => `<tr>${td('Name', '<strong>' + esc(v.name) + '</strong>' + (v.address ? '<br><small class="muted">' + esc(v.address) + '</small>' : ''))}
-          ${td('Contact', esc(v.contact))}${td('Facebook', esc(v.facebook))}${td('Birthday', esc(fmtDate(v.birthday)))}${td('Age', esc(v.age))}
-          ${td('Invited by', esc(v.invitedBy))}${td('Leader', v.leader ? esc(v.leader) : '<span class="muted">—</span>')}
+          ${td('Contact', esc(v.contact))}${td('Facebook', esc(v.facebook))}${td('Birthday', esc(fmtDate(v.birthday)))}${td('Age', esc(v.age))}${td('Gender', esc(v.gender))}
+          ${td('Invited by', esc(v.invitedBy))}${td('Department', esc(v.department))}${td('Leader', v.leader ? esc(v.leader) : '<span class="muted">—</span>')}
           ${td('', `<button class="btn ghost sm" data-edit="${esc(v.name)}">Edit</button>${isLeader(v.name) ? '' : ` <button class="btn ghost sm" data-promote="${esc(v.name)}">Make leader</button>`} <button class="btn danger sm" data-del="${esc(v.name)}">Remove</button>`, 'actions')}</tr>`).join('') + '</tbody>'
       : '<tr><td class="empty">No visitors.</td></tr>';
   }
@@ -456,7 +492,7 @@
       const acc = S.accounts.find(a => norm(a.name) === norm(l.name));
       return `<div class="card leader-card">
         <div class="lc-head"><span class="avatar">${esc(initial(l.name))}</span><div><strong>${esc(l.name)}</strong>
-          <small>${[l.contact, l.age && l.age + ' yrs'].filter(Boolean).map(esc).join(' · ') || '&nbsp;'}</small></div>
+          <small>${[l.contact, l.age && l.age + ' yrs', l.gender].filter(Boolean).map(esc).join(' · ') || '&nbsp;'}</small></div>
           <span class="pill">${d ? d.names.length : 0}</span></div>
         <div class="chips">${d && d.names.length ? d.names.map(n => `<span class="chip">${esc(n)}</span>`).join('') : '<span class="muted small">No disciples yet</span>'}</div>
         <div class="lc-foot"><span class="muted small">${acc ? '👤 ' + esc(acc.username) + ' · 🔑 ' + esc(acc.password) : 'No account'}</span>
@@ -486,7 +522,7 @@
   }
 
   function renderAll() {
-    fillLeaderSelects();
+    fillLeaderSelects(); fillDeptSelects();
     renderAttendance();
     if (KIOSK) return;
     renderDashboard(); renderVisitors(); renderLeaders(); renderGroups();

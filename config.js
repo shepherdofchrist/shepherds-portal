@@ -1,7 +1,7 @@
 /* Church Portal settings — the only file you need to edit.
    See SETUP-GUIDE.md for how to get each value. */
 window.CHURCH_CONFIG = {
-  churchName: 'Shepherd of Christ',
+  churchName: "Shepherds of Christ's Great Commission Global Outreaches",
 
   // From Google Cloud Console (APIs & Services > Credentials)
   apiKey:   'AIzaSyBAeBVjy8wXG-ANTo8BwPwUvIv5EEroOtM',

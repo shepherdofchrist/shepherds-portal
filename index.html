@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script>document.documentElement.dataset.theme = localStorage.getItem('cp_theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');</script>
+  <link rel="icon" href="logo.png">
   <link rel="stylesheet" href="style.css">
   <script src="config.js" defer></script>
   <script src="sheets.js" defer></script>
@@ -39,7 +40,7 @@
 <section id="loginView" class="login-wrap">
   <button class="theme-fab" data-theme-toggle type="button" title="Dark / light"><svg><use href="#i-moon"/></svg></button>
   <div class="login-card">
-    <div class="brand-mark"><svg><use href="#i-cross"/></svg></div>
+    <div class="brand-mark"><img class="logo-img" src="logo.png" alt="" onerror="this.remove()"><svg><use href="#i-cross"/></svg></div>
     <h1 class="church-name">Church</h1>
     <p class="eyebrow">Ministry Portal</p>
     <div class="seg" id="loginTabs">
@@ -62,7 +63,7 @@
 <!-- ================= ADMIN ================= -->
 <div id="adminView" class="shell hidden">
   <aside class="sidebar">
-    <div class="sb-brand"><span class="brand-mark sm"><svg><use href="#i-cross"/></svg></span><div class="sb-text"><strong class="church-name">Church</strong><small>Ministry Portal</small></div></div>
+    <div class="sb-brand"><span class="brand-mark sm"><img class="logo-img" src="logo.png" alt="" onerror="this.remove()"><svg><use href="#i-cross"/></svg></span><div class="sb-text"><strong class="church-name">Church</strong><small>Ministry Portal</small></div></div>
     <nav class="sb-nav" data-nav="admin">
       <button data-page="dashboard" class="active"><svg><use href="#i-dash"/></svg><span>Dashboard</span></button>
       <button data-page="attendance"><svg><use href="#i-check"/></svg><span>Attendance</span></button>
@@ -79,6 +80,7 @@
   </aside>
   <div class="scrim" data-close-sb></div>
   <div class="main">
+    <div class="reconnect hidden" id="reconnectBar"><span>Your Google connection needs a quick refresh.</span><button class="btn sm" id="reconnectBtn" type="button">Tap to refresh</button></div>
     <header class="mtop">
       <button class="icon-btn" data-toggle-sb type="button" title="Show / hide menu"><svg><use href="#i-menu"/></svg></button>
       <h1 class="mtitle" id="adminTitle">Dashboard</h1>
@@ -147,7 +149,9 @@
             <label>Facebook Account<input name="facebook"></label>
             <label>Birthday<input name="birthday" type="date"></label>
             <label>Age<input name="age" readonly></label>
+            <label>Gender<select name="gender"><option value="">Gender —</option><option>MALE</option><option>FEMALE</option></select></label>
             <label class="ac">Who invite?<input name="invitedBy" data-ac="people"></label>
+            <label>Department<select name="department" data-dept></select><input name="departmentOther" class="dept-other hidden" placeholder="Type the new department"></label>
             <label>Leader<select name="leader" data-leaders="pick"></select></label>
           </div>
           <label class="check"><input type="checkbox" name="markPresent" checked> Mark present today</label>
@@ -200,7 +204,7 @@
 <!-- ================= LEADER ================= -->
 <div id="leaderView" class="shell hidden">
   <aside class="sidebar">
-    <div class="sb-brand"><span class="brand-mark sm"><svg><use href="#i-cross"/></svg></span><div class="sb-text"><strong class="church-name">Church</strong><small>Leader</small></div></div>
+    <div class="sb-brand"><span class="brand-mark sm"><img class="logo-img" src="logo.png" alt="" onerror="this.remove()"><svg><use href="#i-cross"/></svg></span><div class="sb-text"><strong class="church-name">Church</strong><small>Leader</small></div></div>
     <nav class="sb-nav" data-nav="leader">
       <button data-page="group" class="active"><svg><use href="#i-group"/></svg><span>My Group</span></button>
       <button data-page="history"><svg><use href="#i-history"/></svg><span>History</span></button>
@@ -256,7 +260,9 @@
       <label>Facebook Account<input name="facebook"></label>
       <label>Birthday<input name="birthday" type="date"></label>
       <label>Age<input name="age" readonly></label>
+      <label>Gender<select name="gender"><option value="">Gender —</option><option>MALE</option><option>FEMALE</option></select></label>
       <label class="ac">Who invite?<input name="invitedBy" data-ac="people"></label>
+      <label>Department<select name="department" data-dept></select><input name="departmentOther" class="dept-other hidden" placeholder="Type the new department"></label>
       <label>Leader<select name="leader" data-leaders="pick"></select></label>
     </div>
     <div class="row end">
@@ -276,6 +282,7 @@
       <label>Contact<input name="contact" inputmode="tel"></label>
       <label>Birthday *<input name="birthday" type="date" required></label>
       <label>Age<input name="age" readonly></label>
+      <label>Gender<select name="gender"><option value="">Gender —</option><option>MALE</option><option>FEMALE</option></select></label>
       <label>Username<input name="username" readonly></label>
     </div>
     <p class="muted small" id="leaderHint"></p>

@@ -2,8 +2,8 @@
    The Super Admin connects with Google; the browser then reads/writes the Sheet directly (Sheets API),
    the same way as the MADEx site. Columns are read by POSITION, so keep them in this order:
 
-   VISITORS INFORMATION   : NAME | ADDRESS | CONTACT NO. | FACEBOOK ACCOUNT | BIRTHDAY | AGE | WHO INVITE? | LEADER
-   LEADER INFORMATION     : NAME | ADDRESS | CONTACT | BIRTHDAY | AGE
+   VISITORS INFORMATION   : NAME | ADDRESS | CONTACT NO. | FACEBOOK ACCOUNT | BIRTHDAY | AGE | GENDER | WHO INVITE? | DEPARTMENT | LEADER
+   LEADER INFORMATION     : NAME | ADDRESS | CONTACT | BIRTHDAY | AGE | GENDER
    ACCOUNTS               : Name | User_Name | Password | Role
    LEADER DISCIPLES       : LEADER NAME | DISCIPLES 1 | DISCIPLES 2 | ...
    SERVICES ATTENDANCE    : DATE | VISITOR NAME | LEADER
@@ -21,15 +21,15 @@ window.ChurchDB = (() => {
     smallgroup: 'SMALL GROUP ATTENDANCE'
   }, C.tabs || {});
   const HEAD = {
-    visitors: ['NAME', 'ADDRESS', 'CONTACT NO.', 'FACEBOOK ACCOUNT', 'BIRTHDAY', 'AGE', 'WHO INVITE?', 'LEADER'],
-    leaders: ['NAME', 'ADDRESS', 'CONTACT', 'BIRTHDAY', 'AGE'],
+    visitors: ['NAME', 'ADDRESS', 'CONTACT NO.', 'FACEBOOK ACCOUNT', 'BIRTHDAY', 'AGE', 'GENDER', 'WHO INVITE?', 'DEPARTMENT', 'LEADER'],
+    leaders: ['NAME', 'ADDRESS', 'CONTACT', 'BIRTHDAY', 'AGE', 'GENDER'],
     accounts: ['Name', 'User_Name', 'Password', 'Role'],
     disciples: ['LEADER NAME', 'DISCIPLES 1', 'DISCIPLES 2', 'DISCIPLES 3', 'DISCIPLES 4'],
     services: ['DATE', 'VISITOR NAME', 'LEADER'],
     smallgroup: ['DATE', 'LEADER', 'DISCIPLES 1', 'DISCIPLES 2', 'DISCIPLES 3', 'DISCIPLES 4']
   };
-  const VF = ['name', 'address', 'contact', 'facebook', 'birthday', 'age', 'invitedBy', 'leader'];
-  const LF = ['name', 'address', 'contact', 'birthday', 'age'];
+  const VF = ['name', 'address', 'contact', 'facebook', 'birthday', 'age', 'gender', 'invitedBy', 'department', 'leader'];
+  const LF = ['name', 'address', 'contact', 'birthday', 'age', 'gender'];
   const AF = ['name', 'username', 'password', 'role'];
   const SF = ['date', 'name', 'leader'];
   const ALL = Object.keys(T);
@@ -39,6 +39,7 @@ window.ChurchDB = (() => {
   /* ---------------- helpers ---------------- */
   const norm = v => String(v ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
   const clean = v => String(v ?? '').replace(/\s+/g, ' ').trim();
+  const up = v => clean(v).toUpperCase(); // registrations are saved in ALL CAPS
   const quote = name => "'" + name.replace(/'/g, "''") + "'";
   const pad = n => String(n).padStart(2, '0');
   const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
@@ -89,6 +90,7 @@ window.ChurchDB = (() => {
           token = r.access_token;
           expiresAt = Date.now() + (Number(r.expires_in || 3600) - 60) * 1000;
           localStorage.setItem('cp_tok', JSON.stringify({ token, expiresAt }));
+          if (localStorage.getItem('cp_kiosk')) shareKiosk();
           resolve();
         }
       });
@@ -103,7 +105,8 @@ window.ChurchDB = (() => {
       if (s && s.expiresAt > Date.now()) { token = s.token; expiresAt = s.expiresAt; }
       user = JSON.parse(localStorage.getItem('cp_user') || 'null');
     } catch (e) {}
-    return !!(token && user);
+    // Stay signed in: the admin stays in even after Google's 1-hour token ends; it is renewed quietly on the next tap.
+    return !!(user && (token || savedHint()));
   }
   function expire() { token = ''; expiresAt = 0; localStorage.removeItem('cp_tok'); }
   const savedHint = () => localStorage.getItem('cp_hint') || '';
@@ -136,9 +139,38 @@ window.ChurchDB = (() => {
     return user;
   }
 
+  /* ---------------- Stay signed in ----------------
+     Google gives a website a key that lasts 1 hour. When it runs out we get a new one quietly
+     (remembered account, no account picker). Browsers only allow that right after a tap, so if the
+     page has just opened, the app shows a "Tap to refresh" bar instead of the login screen. */
+  let renewing = null;
+  function takeShared() { // another tab may already have a fresh key
+    try {
+      const s = JSON.parse(localStorage.getItem(user?.role === 'Kiosk' ? 'cp_kiosk' : 'cp_tok') || 'null');
+      if (s && s.expiresAt > Date.now() + 30000) { token = s.token; expiresAt = s.expiresAt; return true; }
+    } catch (e) {}
+    return false;
+  }
+  async function ensureToken() {
+    if (token && Date.now() < expiresAt) return;
+    if (takeShared()) return;
+    const fail = msg => { const e = Error(msg); e.expired = true; return e; };
+    if (!savedHint()) throw fail('Google session ended. Please sign in again.');
+    if (navigator.userActivation && !navigator.userActivation.isActive) throw fail('Tap to refresh your Google connection.');
+    if (!renewing) renewing = connectGoogle().then(() => window.dispatchEvent(new Event('google-renewed'))).finally(() => { renewing = null; });
+    try { await renewing; } catch (e) { throw fail('Tap to refresh your Google connection.'); }
+  }
+  // Any tap renews the key when it has ended or is about to (5 minutes early), so the admin never sees the login screen
+  document.addEventListener('click', () => {
+    if (user && user.role !== 'Kiosk' && savedHint() && !renewing && (!token || Date.now() > expiresAt - 5 * 60000)) {
+      if (Date.now() >= expiresAt) token = '';
+      ensureToken().catch(() => {});
+    }
+  }, true);
+
   /* ---------------- Sheets API ---------------- */
   async function call(path, opts = {}) {
-    if (!token || Date.now() >= expiresAt) { const e = Error('Google session expired (1 hour). Please sign in again.'); e.expired = true; throw e; }
+    await ensureToken();
     const url = 'https://sheets.googleapis.com/v4/spreadsheets/' + encodeURIComponent(C.spreadsheetId) + path +
       (path.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(C.apiKey);
     const res = await fetch(url, {
@@ -241,10 +273,10 @@ window.ChurchDB = (() => {
     },
 
     async saveVisitor({ visitor: v, originalName }) {
-      const name = clean(v.name);
+      const name = up(v.name);
       if (!name) throw Error('Name is required.');
-      const rec = { name, address: clean(v.address), contact: clean(v.contact), facebook: clean(v.facebook), birthday: clean(v.birthday),
-        age: ageFrom(v.birthday) || clean(v.age), invitedBy: clean(v.invitedBy), leader: clean(v.leader) };
+      const rec = { name, address: up(v.address), contact: up(v.contact), facebook: up(v.facebook), birthday: clean(v.birthday),
+        age: ageFrom(v.birthday) || clean(v.age), gender: up(v.gender), invitedBy: up(v.invitedBy), department: up(v.department), leader: clean(v.leader) };
       const list = listOf(VF, (await readRaw(['visitors'])).visitors);
       const old = originalName ? list.find(x => norm(x.name) === norm(originalName)) : null;
       if (originalName && !old) throw Error('Record not found. It may have been changed in the Sheet.');
@@ -264,9 +296,9 @@ window.ChurchDB = (() => {
     },
 
     async saveLeader({ leader: l, originalName }) {
-      const name = clean(l.name);
+      const name = up(l.name);
       if (!name) throw Error('Leader name is required.');
-      const rec = { name, address: clean(l.address), contact: clean(l.contact), birthday: clean(l.birthday), age: ageFrom(l.birthday) || clean(l.age) };
+      const rec = { name, address: up(l.address), contact: up(l.contact), birthday: clean(l.birthday), age: ageFrom(l.birthday) || clean(l.age), gender: up(l.gender) };
       const raw = await readRaw(['leaders', 'visitors', 'disciples', 'accounts']);
       const list = listOf(LF, raw.leaders);
       const old = originalName ? list.find(x => norm(x.name) === norm(originalName)) : null;
@@ -353,5 +385,5 @@ window.ChurchDB = (() => {
   }
 
   return { expire, savedHint, forget, connectGoogle, googleLogin, startKiosk, shareKiosk, kioskConnect, restore, disconnect, run, checkConfig, ageFrom, splitName, joinName, defaultAccount, today, parseDate,
-    hasGoogle: () => !!token && Date.now() < expiresAt };
+    hasGoogle: () => !!token && Date.now() < expiresAt, ensureToken };
 })();
