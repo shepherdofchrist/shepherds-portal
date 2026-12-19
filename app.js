@@ -517,26 +517,34 @@
   /* ---------- visitors ---------- */
   function renderVisitors() {
     const q = norm($('#visitorSearch').value);
-    const num = v => Number(v) || 0;
-    const list = sortList('#visitorTable', S.visitors.filter(v => !q || [v.name, v.contact, v.department, v.leader, v.invitedBy].some(x => norm(x).includes(q))),
-      { name: v => v.name, contact: v => v.contact, facebook: v => v.facebook, birthday: v => toDateInput(v.birthday), age: v => num(v.age), gender: v => v.gender,
-        invitedBy: v => v.invitedBy, department: v => v.department, leader: v => v.leader, registered: v => toDateInput(v.registered) }, (a, b) => a.name.localeCompare(b.name));
-    $('#visitorTotal').textContent = list.length + ' of ' + S.visitors.length;
+    // newest registration on top; people with no date go last
+    const list = S.visitors.filter(v => !q || [v.name, v.address, v.contact, v.department, v.leader, v.invitedBy].some(x => norm(x).includes(q)))
+      .sort((a, b) => (toDateInput(b.registered) || '0').localeCompare(toDateInput(a.registered) || '0') || b._row - a._row);
+    $('#visitorCount').textContent = S.visitors.length;
+    $('#visitorTotal').textContent = q ? list.length + ' found' : '';
     const isLeader = n => S.leaders.some(l => norm(l.name) === norm(n));
+    const cut = (label, text) => td(label, text ? `<span class="cut" title="${esc(text)}">${esc(text)}</span>` : '<span class="muted">—</span>');
     $('#visitorTable').innerHTML = list.length
-      ? sortHead('#visitorTable', [['Name', 'name'], ['Contact', 'contact'], ['Birthday', 'birthday'], ['Age', 'age'], ['Gender', 'gender'], ['Invited by', 'invitedBy'], ['Department', 'department'], ['Leader', 'leader'], ['Registered', 'registered'], ['', '']]) + '<tbody>' +
-        list.map(v => `<tr>${td('Name', '<strong>' + esc(v.name) + '</strong>' + (v.address ? '<br><small class="muted">' + esc(v.address) + '</small>' : ''))}
-          ${td('Contact', esc(v.contact) + (v.facebook ? '<br><small class="muted">FB: ' + esc(v.facebook) + '</small>' : ''))}${td('Birthday', esc(fmtDate(v.birthday)))}${td('Age', esc(v.age))}${td('Gender', esc(v.gender))}
-          ${td('Invited by', esc(v.invitedBy))}${td('Department', esc(v.department))}${td('Leader', v.leader ? esc(v.leader) : '<span class="muted">—</span>')}${td('Registered', v.registered ? esc(fmtDate(v.registered)) : '<span class="muted">—</span>')}
+      ? '<thead><tr>' + ['Name', 'Address', 'Contact', 'Facebook', 'Birthday', 'Age', 'Gender', 'Invited by', 'Department', 'Leader', 'Registered', ''].map(h => `<th>${h}</th>`).join('') + '</tr></thead><tbody>' +
+        list.map(v => `<tr>${td('Name', `<button type="button" class="link-name" data-detail="${esc(v.name)}" title="View details">${esc(v.name)}</button>`)}
+          ${cut('Address', v.address)}${td('Contact', esc(v.contact))}${cut('Facebook', v.facebook)}${td('Birthday', esc(fmtDate(v.birthday)))}${td('Age', esc(v.age))}${td('Gender', esc(v.gender))}
+          ${cut('Invited by', v.invitedBy)}${cut('Department', v.department)}${td('Leader', v.leader ? esc(v.leader) : '<span class="muted">—</span>')}${td('Registered', v.registered ? esc(fmtDate(v.registered)) : '<span class="muted">—</span>')}
           ${td('', `<div class="act"><button class="btn ghost sm" data-edit="${esc(v.name)}">Edit</button> <button class="btn ghost sm" data-hist="${esc(v.name)}">View history</button>${isLeader(v.name) ? '' : ` <button class="btn ghost sm" data-promote="${esc(v.name)}">Make leader</button>`} <button class="btn danger sm" data-del="${esc(v.name)}">Remove</button></div>`, 'actions')}</tr>`).join('') + '</tbody>'
       : '<tr><td class="empty">No visitors.</td></tr>';
   }
+  function visitorDetails(v) {
+    const times = S.services.filter(a => norm(a.name) === norm(v.name)).length;
+    const rows = [['Address', v.address], ['Contact No.', v.contact], ['Facebook', v.facebook], ['Birthday', fmtDate(v.birthday)], ['Age', v.age], ['Gender', v.gender],
+      ['Who invited', v.invitedBy], ['Department', v.department], ['Leader', v.leader], ['Registered', v.registered ? fmtDate(v.registered) : '']];
+    showInfo(v.name, sumBoxes([['Services attended', times], ['Registered', v.registered ? fmtDate(v.registered) : '—']]) +
+      '<table class="detail-table"><tbody>' + rows.map(([k, x]) => `<tr><th>${esc(k)}</th><td>${x ? esc(x) : '<span class="muted">—</span>'}</td></tr>`).join('') + '</tbody></table>');
+  }
   $('#visitorSearch').addEventListener('input', renderVisitors);
-  wireSort('#visitorTable', renderVisitors);
   $('#visitorTable').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    const v = S.visitors.find(x => x.name === (b.dataset.edit || b.dataset.promote || b.dataset.del));
-    if (b.dataset.hist) personHistory(b.dataset.hist);
+    const v = S.visitors.find(x => x.name === (b.dataset.edit || b.dataset.promote || b.dataset.del || b.dataset.detail));
+    if (b.dataset.detail) visitorDetails(v);
+    else if (b.dataset.hist) personHistory(b.dataset.hist);
     else if (b.dataset.edit) openVisitor(v);
     else if (b.dataset.promote) openLeader(null, null, v);
     else if (b.dataset.del && confirm('Remove ' + b.dataset.del + '?'))
