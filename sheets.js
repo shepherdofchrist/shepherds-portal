@@ -2,7 +2,7 @@
    The Super Admin connects with Google; the browser then reads/writes the Sheet directly (Sheets API),
    the same way as the MADEx site. Columns are read by POSITION, so keep them in this order:
 
-   VISITORS INFORMATION   : NAME | ADDRESS | CONTACT NO. | FACEBOOK ACCOUNT | BIRTHDAY | AGE | GENDER | WHO INVITE? | DEPARTMENT | LEADER
+   VISITORS INFORMATION   : NAME | ADDRESS | CONTACT NO. | FACEBOOK ACCOUNT | BIRTHDAY | AGE | GENDER | WHO INVITE? | DEPARTMENT | LEADER | DATE REGISTERED
    LEADER INFORMATION     : NAME | ADDRESS | CONTACT | BIRTHDAY | AGE | GENDER
    ACCOUNTS               : Name | User_Name | Password | Role
    LEADER DISCIPLES       : LEADER NAME | DISCIPLES 1 | DISCIPLES 2 | ...
@@ -21,14 +21,14 @@ window.ChurchDB = (() => {
     smallgroup: 'SMALL GROUP ATTENDANCE'
   }, C.tabs || {});
   const HEAD = {
-    visitors: ['NAME', 'ADDRESS', 'CONTACT NO.', 'FACEBOOK ACCOUNT', 'BIRTHDAY', 'AGE', 'GENDER', 'WHO INVITE?', 'DEPARTMENT', 'LEADER'],
+    visitors: ['NAME', 'ADDRESS', 'CONTACT NO.', 'FACEBOOK ACCOUNT', 'BIRTHDAY', 'AGE', 'GENDER', 'WHO INVITE?', 'DEPARTMENT', 'LEADER', 'DATE REGISTERED'],
     leaders: ['NAME', 'ADDRESS', 'CONTACT', 'BIRTHDAY', 'AGE', 'GENDER'],
     accounts: ['Name', 'User_Name', 'Password', 'Role'],
     disciples: ['LEADER NAME', 'DISCIPLES 1', 'DISCIPLES 2', 'DISCIPLES 3', 'DISCIPLES 4'],
     services: ['DATE', 'VISITOR NAME', 'LEADER'],
     smallgroup: ['DATE', 'LEADER', 'DISCIPLES 1', 'DISCIPLES 2', 'DISCIPLES 3', 'DISCIPLES 4']
   };
-  const VF = ['name', 'address', 'contact', 'facebook', 'birthday', 'age', 'gender', 'invitedBy', 'department', 'leader'];
+  const VF = ['name', 'address', 'contact', 'facebook', 'birthday', 'age', 'gender', 'invitedBy', 'department', 'leader', 'registered'];
   const LF = ['name', 'address', 'contact', 'birthday', 'age', 'gender'];
   const AF = ['name', 'username', 'password', 'role'];
   const SF = ['date', 'name', 'leader'];
@@ -277,9 +277,13 @@ window.ChurchDB = (() => {
       if (!name) throw Error('Name is required.');
       const rec = { name, address: up(v.address), contact: up(v.contact), facebook: up(v.facebook), birthday: clean(v.birthday),
         age: ageFrom(v.birthday) || clean(v.age), gender: up(v.gender), invitedBy: up(v.invitedBy), department: up(v.department), leader: clean(v.leader) };
-      const list = listOf(VF, (await readRaw(['visitors'])).visitors);
+      const rawV = (await readRaw(['visitors'])).visitors;
+      const list = listOf(VF, rawV);
       const old = originalName ? list.find(x => norm(x.name) === norm(originalName)) : null;
       if (originalName && !old) throw Error('Record not found. It may have been changed in the Sheet.');
+      rec.registered = old ? old.registered : today(); // column K: the day they registered
+      const head = rawV[0] || [];
+      if (!clean(head[VF.length - 1])) await writeRow('visitors', 1, HEAD.visitors.map((h, i) => clean(head[i]) || h));
       if (list.some(x => norm(x.name) === norm(name) && x !== old)) throw Error(name + ' is already registered.');
       const values = VF.map(f => rec[f]);
       if (old) await writeRow('visitors', old._row, values); else await appendRow('visitors', values);

@@ -182,7 +182,7 @@
       <!-- Small groups -->
       <section class="page hidden" id="page-groups">
         <div class="page-head"><div><p class="eyebrow left">Reports</p><h2>Small Groups</h2></div><select id="groupFilter" class="search" data-leaders="all"></select></div>
-        <div class="card"><div class="table-wrap"><table id="groupTable" class="rtable"></table></div></div>
+        <div class="card"><div class="form-head"><input class="search" id="groupSearch" placeholder="Search leader or disciple"><span class="muted small" id="groupTotal"></span></div><div class="table-wrap"><table id="groupTable" class="rtable"></table></div></div>
       </section>
 
       <!-- Account -->
@@ -249,6 +249,14 @@
 </div>
 
 <!-- ================= DIALOGS ================= -->
+<dialog id="infoDialog">
+  <div class="dialog-body">
+    <h3 id="infoTitle"></h3>
+    <div id="infoBody" class="info-body"></div>
+    <div class="row end"><button type="button" class="btn ghost" data-close>Close</button></div>
+  </div>
+</dialog>
+
 <dialog id="visitorDialog">
   <form id="visitorForm" class="dialog-body" autocomplete="off">
     <h3 id="visitorTitle">Edit visitor</h3>

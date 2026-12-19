@@ -16,6 +16,7 @@
   if (new URLSearchParams(location.search).has('kiosk')) sessionStorage.setItem('cp_kiosk_tab', '1');
   const KIOSK = sessionStorage.getItem('cp_kiosk_tab') === '1';
   const church = C.churchName || 'Church';
+  const fullName = C.fullName || church;
 
   /* ---------------- helpers ---------------- */
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,6 +26,63 @@
   function toDateInput(v) { const d = v instanceof Date ? v : DB.parseDate(v); if (!d) return ''; return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   const initial = n => (DB.splitName(n).first || n || '?').trim().charAt(0).toUpperCase();
   const td = (label, html, cls = '') => `<td data-l="${esc(label)}"${cls ? ` class="${cls}"` : ''}>${html}</td>`;
+  // ---- pop-up with details ----
+  function showInfo(title, html) { $('#infoTitle').textContent = title; $('#infoBody').innerHTML = html; $('#infoDialog').showModal(); }
+  const sumBoxes = items => '<div class="info-sum">' + items.map(([k, v]) => `<div><small>${esc(k)}</small><strong>${esc(v)}</strong></div>`).join('') + '</div>';
+  const miniTable = (heads, rows, empty) => rows.length
+    ? '<table><thead><tr>' + heads.map(h => `<th>${esc(h)}</th>`).join('') + '</tr></thead><tbody>' + rows.map(r => '<tr>' + r.map(c => `<td>${c}</td>`).join('') + '</tr>').join('') + '</tbody></table>'
+    : `<p class="empty">${esc(empty)}</p>`;
+  // ---- sortable tables: click a header to sort, click again to reverse ----
+  const SORT = {};
+  function sortHead(table, cols) { // cols: [label, key or '']
+    const st = SORT[table] || {};
+    return '<thead><tr>' + cols.map(([label, key]) => key
+      ? `<th class="sortable${st.key === key ? ' ' + st.dir : ''}" data-sort="${key}">${esc(label)}</th>` : `<th>${esc(label)}</th>`).join('') + '</tr></thead>';
+  }
+  function sortList(table, list, getters, fallback) {
+    const st = SORT[table];
+    if (!st || !getters[st.key]) return list.sort(fallback);
+    const g = getters[st.key], m = st.dir === 'desc' ? -1 : 1;
+    return list.sort((a, b) => { const x = g(a), y = g(b); return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * m || fallback(a, b); });
+  }
+  function wireSort(tableSel, render) {
+    $(tableSel).addEventListener('click', e => {
+      const th = e.target.closest('th[data-sort]'); if (!th) return;
+      const st = SORT[tableSel] || {};
+      SORT[tableSel] = { key: th.dataset.sort, dir: st.key === th.dataset.sort && st.dir === 'asc' ? 'desc' : 'asc' };
+      render();
+    });
+  }
+  // ---- history look-ups ----
+  function personHistory(name) {
+    const n = norm(name);
+    const services = S.services.filter(a => norm(a.name) === n).sort((a, b) => b.date.localeCompare(a.date));
+    const groups = S.smallgroup.filter(g => g.names.some(x => norm(x) === n)).sort((a, b) => b.date.localeCompare(a.date));
+    const v = S.visitors.find(x => norm(x.name) === n);
+    showInfo(name, sumBoxes([['Services attended', services.length], ['Small group', groups.length], ['Registered', v?.registered ? fmtDate(v.registered) : '—']]) +
+      '<h4 class="muted small">SERVICES</h4>' + miniTable(['Date', 'Leader'], services.map(a => [esc(fmtDate(a.date)), esc(a.leader || '—')]), 'No service attendance yet.') +
+      (groups.length ? '<h4 class="muted small" style="margin-top:14px">SMALL GROUP</h4>' + miniTable(['Date', 'Leader'], groups.map(g => [esc(fmtDate(g.date)), esc(g.leader)]), '') : ''));
+  }
+  const groupSize = leader => S.disciples.find(d => norm(d.leader) === norm(leader))?.names.length || 0;
+  function meetingInfo(g) {
+    const total = groupSize(g.leader) || g.names.length;
+    showInfo(g.leader + ' · ' + fmtDate(g.date), sumBoxes([['Present', g.names.length + ' / ' + total], ['Date', fmtDate(g.date)]]) +
+      miniTable(['#', 'Present'], g.names.map((n, i) => [i + 1, '<strong>' + esc(n) + '</strong>']), 'No one marked present.'));
+  }
+  function leaderHistory(l) {
+    const list = S.smallgroup.filter(g => norm(g.leader) === norm(l.name)).sort((a, b) => b.date.localeCompare(a.date));
+    const total = groupSize(l.name);
+    const sum = list.reduce((n, g) => n + g.names.length, 0);
+    showInfo(l.name + ' · Small group history', sumBoxes([['Meetings', list.length], ['Total attendance', sum], ['Average', list.length ? (sum / list.length).toFixed(1) : '0']]) +
+      miniTable(['Date', 'Present', 'Who came'], list.map(g => [esc(fmtDate(g.date)), `<span class="pill">${g.names.length} / ${total || g.names.length}</span>`, '<small>' + esc(g.names.join(', ')) + '</small>']), 'No small group reports yet.'));
+  }
+  function leaderDisciples(l) {
+    const names = S.disciples.find(d => norm(d.leader) === norm(l.name))?.names || [];
+    const meetings = S.smallgroup.filter(g => norm(g.leader) === norm(l.name));
+    const rows = names.map(n => ({ n, c: meetings.filter(g => g.names.some(x => norm(x) === norm(n))).length })).sort((a, b) => b.c - a.c || a.n.localeCompare(b.n));
+    showInfo(l.name + ' · Disciples', sumBoxes([['Disciples', names.length], ['Meetings held', meetings.length]]) +
+      miniTable(['Disciple', 'Attended'], rows.map(r => ['<strong>' + esc(r.n) + '</strong>', `<span class="pill">${r.c} / ${meetings.length}</span>`]), 'No disciples yet.'));
+  }
   function toast(text, bad) {
     const t = $('#toast'); t.textContent = text; t.className = 'toast' + (bad ? ' bad' : '');
     clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), 3200);
@@ -349,6 +407,12 @@
   dashDate.addEventListener('change', () => setDashDate(dashDate.value || today()));
   $('#dashToday').onclick = () => setDashDate(today());
 
+  let weekRows = [];
+  $('#weekGroups').addEventListener('click', e => {
+    const r = weekRows[e.target.closest('tr[data-wk]')?.dataset.wk]; if (!r) return;
+    if (r.g) meetingInfo(r.g); else leaderHistory(r.l);
+  });
+  $('#todayList').addEventListener('click', e => { const p = e.target.closest('[data-person]'); if (p) personHistory(p.dataset.person); });
   function renderDashboard() {
     const day = dashDate.value || today();
     const isToday = day === today();
@@ -383,7 +447,7 @@
     }
     $('#todayCount').textContent = present.length;
     $('#todayList').innerHTML = present.length
-      ? present.slice().reverse().map(a => `<div class="person"><span class="avatar sm">${esc(initial(a.name))}</span><div><strong>${esc(a.name)}</strong><small>${esc(a.leader || '—')}</small></div></div>`).join('')
+      ? present.slice().reverse().map(a => `<div class="person clickable" data-person="${esc(a.name)}" title="View history"><span class="avatar sm">${esc(initial(a.name))}</span><div><strong>${esc(a.name)}</strong><small>${esc(a.leader || '—')}</small></div></div>`).join('')
       : '<p class="empty">No one marked present.</p>';
 
     // birthdays (month of chosen date)
@@ -409,9 +473,10 @@
     const latest = {};
     week.forEach(g => { if (!latest[norm(g.leader)] || g.date > latest[norm(g.leader)].date) latest[norm(g.leader)] = g; });
     const rows = S.leaders.map(l => ({ l, g: latest[norm(l.name)], total: (S.disciples.find(d => norm(d.leader) === norm(l.name))?.names.length) || 0 }));
+    weekRows = rows;
     $('#weekGroups').innerHTML = rows.length
-      ? '<thead><tr><th>Leader</th><th>Date</th><th>Present</th><th></th></tr></thead><tbody>' + rows.map(({ l, g, total }) =>
-        `<tr>${td('Leader', '<strong>' + esc(l.name) + '</strong>')}${td('Date', g ? esc(fmtDate(g.date)) : '<span class="muted">—</span>')}
+      ? '<thead><tr><th>Leader</th><th>Date</th><th>Present</th><th></th></tr></thead><tbody>' + rows.map(({ l, g, total }, i) =>
+        `<tr class="clickable" data-wk="${i}" title="View attendance">${td('Leader', '<strong>' + esc(l.name) + '</strong>')}${td('Date', g ? esc(fmtDate(g.date)) : '<span class="muted">—</span>')}
          ${td('Present', g ? `<span class="pill">${g.names.length} / ${total}</span>` : '<span class="tag warn">No report</span>')}
          ${td('', g ? '<span class="muted small">' + esc(g.names.join(', ')) + '</span>' : '')}</tr>`).join('') + '</tbody>'
       : '<tr><td class="empty">No leaders yet.</td></tr>';
@@ -453,22 +518,27 @@
   /* ---------- visitors ---------- */
   function renderVisitors() {
     const q = norm($('#visitorSearch').value);
-    const list = S.visitors.filter(v => !q || norm(v.name).includes(q)).slice().sort((a, b) => a.name.localeCompare(b.name));
+    const num = v => Number(v) || 0;
+    const list = sortList('#visitorTable', S.visitors.filter(v => !q || [v.name, v.contact, v.department, v.leader, v.invitedBy].some(x => norm(x).includes(q))),
+      { name: v => v.name, contact: v => v.contact, facebook: v => v.facebook, birthday: v => toDateInput(v.birthday), age: v => num(v.age), gender: v => v.gender,
+        invitedBy: v => v.invitedBy, department: v => v.department, leader: v => v.leader, registered: v => toDateInput(v.registered) }, (a, b) => a.name.localeCompare(b.name));
     $('#visitorTotal').textContent = list.length + ' of ' + S.visitors.length;
     const isLeader = n => S.leaders.some(l => norm(l.name) === norm(n));
     $('#visitorTable').innerHTML = list.length
-      ? '<thead><tr><th>Name</th><th>Contact</th><th>Facebook</th><th>Birthday</th><th>Age</th><th>Gender</th><th>Invited by</th><th>Department</th><th>Leader</th><th></th></tr></thead><tbody>' +
+      ? sortHead('#visitorTable', [['Name', 'name'], ['Contact', 'contact'], ['Birthday', 'birthday'], ['Age', 'age'], ['Gender', 'gender'], ['Invited by', 'invitedBy'], ['Department', 'department'], ['Leader', 'leader'], ['Registered', 'registered'], ['', '']]) + '<tbody>' +
         list.map(v => `<tr>${td('Name', '<strong>' + esc(v.name) + '</strong>' + (v.address ? '<br><small class="muted">' + esc(v.address) + '</small>' : ''))}
-          ${td('Contact', esc(v.contact))}${td('Facebook', esc(v.facebook))}${td('Birthday', esc(fmtDate(v.birthday)))}${td('Age', esc(v.age))}${td('Gender', esc(v.gender))}
-          ${td('Invited by', esc(v.invitedBy))}${td('Department', esc(v.department))}${td('Leader', v.leader ? esc(v.leader) : '<span class="muted">—</span>')}
-          ${td('', `<button class="btn ghost sm" data-edit="${esc(v.name)}">Edit</button>${isLeader(v.name) ? '' : ` <button class="btn ghost sm" data-promote="${esc(v.name)}">Make leader</button>`} <button class="btn danger sm" data-del="${esc(v.name)}">Remove</button>`, 'actions')}</tr>`).join('') + '</tbody>'
+          ${td('Contact', esc(v.contact) + (v.facebook ? '<br><small class="muted">FB: ' + esc(v.facebook) + '</small>' : ''))}${td('Birthday', esc(fmtDate(v.birthday)))}${td('Age', esc(v.age))}${td('Gender', esc(v.gender))}
+          ${td('Invited by', esc(v.invitedBy))}${td('Department', esc(v.department))}${td('Leader', v.leader ? esc(v.leader) : '<span class="muted">—</span>')}${td('Registered', v.registered ? esc(fmtDate(v.registered)) : '<span class="muted">—</span>')}
+          ${td('', `<div class="act"><button class="btn ghost sm" data-edit="${esc(v.name)}">Edit</button> <button class="btn ghost sm" data-hist="${esc(v.name)}">View history</button>${isLeader(v.name) ? '' : ` <button class="btn ghost sm" data-promote="${esc(v.name)}">Make leader</button>`} <button class="btn danger sm" data-del="${esc(v.name)}">Remove</button></div>`, 'actions')}</tr>`).join('') + '</tbody>'
       : '<tr><td class="empty">No visitors.</td></tr>';
   }
   $('#visitorSearch').addEventListener('input', renderVisitors);
+  wireSort('#visitorTable', renderVisitors);
   $('#visitorTable').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const v = S.visitors.find(x => x.name === (b.dataset.edit || b.dataset.promote || b.dataset.del));
-    if (b.dataset.edit) openVisitor(v);
+    if (b.dataset.hist) personHistory(b.dataset.hist);
+    else if (b.dataset.edit) openVisitor(v);
     else if (b.dataset.promote) openLeader(null, null, v);
     else if (b.dataset.del && confirm('Remove ' + b.dataset.del + '?'))
       run(async () => { const r = await api('deleteVisitor', { name: b.dataset.del }); toast(r.message); await refresh(); });
@@ -496,13 +566,15 @@
           <span class="pill">${d ? d.names.length : 0}</span></div>
         <div class="chips">${d && d.names.length ? d.names.map(n => `<span class="chip">${esc(n)}</span>`).join('') : '<span class="muted small">No disciples yet</span>'}</div>
         <div class="lc-foot"><span class="muted small">${acc ? '👤 ' + esc(acc.username) + ' · 🔑 ' + esc(acc.password) : 'No account'}</span>
-          <span><button class="btn ghost sm" data-ledit="${i}">Edit</button> <button class="btn ghost sm" data-lreset="${i}">Reset login</button> <button class="btn danger sm" data-ldel="${i}">Remove</button></span></div>
+          <span class="btns"><button class="btn ghost sm" data-ledit="${i}">Edit</button> <button class="btn ghost sm" data-lhist="${i}">View history</button> <button class="btn ghost sm" data-ldisc="${i}">Disciples</button> <button class="btn ghost sm" data-lreset="${i}">Reset login</button> <button class="btn danger sm" data-ldel="${i}">Remove</button></span></div>
       </div>`; }).join('') : '<div class="card"><p class="empty">No leaders yet.</p></div>';
   }
   $('#leaderCards').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    const l = S.leaders[b.dataset.ledit ?? b.dataset.lreset ?? b.dataset.ldel];
-    if (b.dataset.ledit) openLeader(l);
+    const l = S.leaders[b.dataset.ledit ?? b.dataset.lhist ?? b.dataset.ldisc ?? b.dataset.lreset ?? b.dataset.ldel];
+    if (b.dataset.lhist) leaderHistory(l);
+    else if (b.dataset.ldisc) leaderDisciples(l);
+    else if (b.dataset.ledit) openLeader(l);
     else if (b.dataset.lreset && confirm('Reset login for ' + l.name + '?')) run(async () => { const r = await api('resetAccount', { name: l.name }); toast(r.message); await refresh(); });
     else if (b.dataset.ldel && confirm('Remove leader ' + l.name + '? Their account and disciple list will be removed.'))
       run(async () => { const r = await api('deleteLeader', { name: l.name }); toast(r.message); await refresh(); });
@@ -510,13 +582,19 @@
 
   /* ---------- small groups ---------- */
   $('#groupFilter').addEventListener('change', renderGroups);
+  $('#groupSearch').addEventListener('input', renderGroups);
+  wireSort('#groupTable', renderGroups);
+  let groupRows = [];
+  $('#groupTable').addEventListener('click', e => { const g = groupRows[e.target.closest('tr[data-g]')?.dataset.g]; if (g) meetingInfo(g); });
   function renderGroups() {
-    const f = norm($('#groupFilter').value);
-    const list = S.smallgroup.filter(g => !f || norm(g.leader) === f).slice().sort((a, b) => b.date.localeCompare(a.date));
+    const f = norm($('#groupFilter').value), q = norm($('#groupSearch').value);
+    const list = groupRows = sortList('#groupTable', S.smallgroup.filter(g => (!f || norm(g.leader) === f) && (!q || norm(g.leader).includes(q) || g.names.some(n => norm(n).includes(q)) || norm(fmtDate(g.date)).includes(q))),
+      { date: g => toDateInput(g.date) || g.date, leader: g => g.leader, present: g => g.names.length }, (a, b) => b.date.localeCompare(a.date));
+    $('#groupTotal').textContent = list.length + ' of ' + S.smallgroup.length;
     $('#groupTable').innerHTML = list.length
-      ? '<thead><tr><th>Date</th><th>Leader</th><th>Present</th><th>Disciples</th></tr></thead><tbody>' + list.map(g => {
+      ? sortHead('#groupTable', [['Date', 'date'], ['Leader', 'leader'], ['Present', 'present'], ['Disciples', '']]) + '<tbody>' + list.map((g, i) => {
           const total = S.disciples.find(d => norm(d.leader) === norm(g.leader))?.names.length || g.names.length;
-          return `<tr>${td('Date', esc(fmtDate(g.date)))}${td('Leader', '<strong>' + esc(g.leader) + '</strong>')}${td('Present', `<span class="pill">${g.names.length} / ${total}</span>`)}
+          return `<tr class="clickable" data-g="${i}" title="View attendance">${td('Date', esc(fmtDate(g.date)))}${td('Leader', '<strong>' + esc(g.leader) + '</strong>')}${td('Present', `<span class="pill">${g.names.length} / ${total}</span>`)}
             ${td('Disciples', g.names.map(n => `<span class="chip">${esc(n)}</span>`).join(''))}</tr>`; }).join('') + '</tbody>'
       : '<tr><td class="empty">No small group reports yet.</td></tr>';
   }
@@ -605,9 +683,20 @@
     run(async () => { const r = await lapi('changeAccount', d); L.user = r.user; e.target.reset(); $('#accUser').value = r.user.username; toast(r.message); });
   });
 
+  /* ---------- eye button to show / hide passwords ---------- */
+  $$('input[type=password]').forEach(inp => {
+    const wrap = document.createElement('span'); wrap.className = 'pw-wrap';
+    inp.parentNode.insertBefore(wrap, inp); wrap.appendChild(inp);
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'pw-eye'; b.title = 'Show password'; b.setAttribute('aria-label', 'Show password');
+    b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 5C6.5 5 2.7 9.2 1.5 12c1.2 2.8 5 7 10.5 7s9.3-4.2 10.5-7C21.3 9.2 17.5 5 12 5zm0 11a4 4 0 110-8 4 4 0 010 8zm0-2.2a1.8 1.8 0 100-3.6 1.8 1.8 0 000 3.6z" fill="currentColor"/></svg>';
+    b.onclick = () => { const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; b.classList.toggle('on', show); b.title = show ? 'Hide password' : 'Show password'; inp.focus(); };
+    wrap.appendChild(b);
+  });
+
   /* ================= START ================= */
-  document.title = church + ' · Ministry Portal';
+  document.title = fullName;
   $$('.church-name').forEach(el => el.textContent = church);
+  $$('.login-foot .church-name').forEach(el => el.textContent = fullName);
   $$('.year').forEach(el => el.textContent = new Date().getFullYear());
   applyThemeLabels();
   updateGoogleBtn();
