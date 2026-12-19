@@ -88,25 +88,30 @@ window.ChurchDB = (() => {
           if (r.error) return reject(Error(r.error_description || r.error));
           token = r.access_token;
           expiresAt = Date.now() + (Number(r.expires_in || 3600) - 60) * 1000;
-          sessionStorage.setItem('cp_tok', JSON.stringify({ token, expiresAt }));
+          localStorage.setItem('cp_tok', JSON.stringify({ token, expiresAt }));
           resolve();
         }
       });
-      client.requestAccessToken({ prompt: 'select_account' });
+      // Remembered account -> no account picker, the pop-up just flashes and closes
+      const hint = localStorage.getItem('cp_hint') || '';
+      client.requestAccessToken(hint ? { prompt: '', login_hint: hint } : { prompt: 'select_account' });
     });
   }
   function restore() {
     try {
-      const s = JSON.parse(sessionStorage.getItem('cp_tok') || 'null');
+      const s = JSON.parse(localStorage.getItem('cp_tok') || 'null');
       if (s && s.expiresAt > Date.now()) { token = s.token; expiresAt = s.expiresAt; }
-      user = JSON.parse(sessionStorage.getItem('cp_user') || 'null');
+      user = JSON.parse(localStorage.getItem('cp_user') || 'null');
     } catch (e) {}
     return !!(token && user);
   }
+  function expire() { token = ''; expiresAt = 0; localStorage.removeItem('cp_tok'); }
+  const savedHint = () => localStorage.getItem('cp_hint') || '';
+  function forget() { localStorage.removeItem('cp_hint'); }
   function disconnect() {
     if (token && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(token, () => {});
     token = ''; expiresAt = 0; user = null;
-    sessionStorage.removeItem('cp_tok'); sessionStorage.removeItem('cp_user'); localStorage.removeItem('cp_kiosk');
+    localStorage.removeItem('cp_tok'); localStorage.removeItem('cp_user'); localStorage.removeItem('cp_kiosk');
   }
   // Attendance tab (kiosk): reuse the admin's Google connection, limited to attendance screens
   function startKiosk() {
@@ -117,7 +122,7 @@ window.ChurchDB = (() => {
     return false;
   }
   function shareKiosk() { localStorage.setItem('cp_kiosk', JSON.stringify({ token, expiresAt })); }
-  async function kioskConnect() { await connectGoogle(); sessionStorage.removeItem('cp_tok'); shareKiosk(); user = { name: 'Attendance', role: 'Kiosk' }; }
+  async function kioskConnect() { await connectGoogle(); shareKiosk(); user = { name: 'Attendance', role: 'Kiosk' }; }
 
   async function googleLogin() {
     await ensureTabs();
@@ -126,7 +131,8 @@ window.ChurchDB = (() => {
     const allowed = (C.superAdmins || []).map(norm).filter(Boolean);
     if (allowed.length && !allowed.includes(norm(d.email))) throw Error((d.email || 'This account') + ' is not a Super Admin.');
     user = { name: d.given_name || d.name || d.email || 'Admin', email: d.email || '', role: 'Super Admin' };
-    sessionStorage.setItem('cp_user', JSON.stringify(user));
+    localStorage.setItem('cp_user', JSON.stringify(user));
+    if (d.email) localStorage.setItem('cp_hint', d.email);
     return user;
   }
 
@@ -346,6 +352,6 @@ window.ChurchDB = (() => {
     return ACTIONS[action](data || {});
   }
 
-  return { connectGoogle, googleLogin, startKiosk, shareKiosk, kioskConnect, restore, disconnect, run, checkConfig, ageFrom, splitName, joinName, defaultAccount, today, parseDate,
+  return { expire, savedHint, forget, connectGoogle, googleLogin, startKiosk, shareKiosk, kioskConnect, restore, disconnect, run, checkConfig, ageFrom, splitName, joinName, defaultAccount, today, parseDate,
     hasGoogle: () => !!token && Date.now() < expiresAt };
 })();

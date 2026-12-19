@@ -12,7 +12,9 @@
   const L = { token: sessionStorage.getItem('cp_ltok') || '', user: null, disciples: [], history: [] };
   const NEW_LEADER = '__new__';
   const CACHE_KEY = 'cp_cache_v1';
-  const KIOSK = new URLSearchParams(location.search).has('kiosk');
+  // Once a tab is the attendance tab, it stays that way (even if someone edits the link)
+  if (new URLSearchParams(location.search).has('kiosk')) sessionStorage.setItem('cp_kiosk_tab', '1');
+  const KIOSK = sessionStorage.getItem('cp_kiosk_tab') === '1';
   const church = C.churchName || 'Church';
 
   /* ---------------- helpers ---------------- */
@@ -99,7 +101,7 @@
   async function api(action, data) {
     try { return await DB.run(action, data); }
     catch (e) {
-      if (e.expired) { if (KIOSK) $('#kioskConnect').classList.remove('hidden'); else { DB.disconnect(); showLogin(e.message); } }
+      if (e.expired) { if (KIOSK) $('#kioskConnect').classList.remove('hidden'); else { DB.expire(); showLogin('Session ended. Tap Continue to go back in.'); } }
       throw e;
     }
   }
@@ -121,7 +123,7 @@
       showAdmin(u);
       useCache();
       await refresh();
-    } catch (e) { DB.disconnect(); showLogin(e.message); }
+    } catch (e) { DB.expire(); showLogin(e.message); }
     finally { busy(false); }
   });
   function showAdmin(u) {
@@ -133,7 +135,12 @@
     $('#sheetLink').href = 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(C.spreadsheetId || '') + '/edit';
     nav('#adminView', 'dashboard');
   }
-  $('#adminOut').onclick = () => { DB.disconnect(); localStorage.removeItem(CACHE_KEY); showLogin(''); };
+  $('#adminOut').onclick = () => { DB.disconnect(); DB.forget(); localStorage.removeItem(CACHE_KEY); showLogin(''); updateGoogleBtn(); };
+  function updateGoogleBtn() {
+    const h = DB.savedHint();
+    $('#googleBtn').innerHTML = '<span class="g">G</span> ' + (h ? 'Continue as ' + esc(h) : 'Continue with Google');
+    if (h) { $$('#loginTabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === 'admin')); $('#leaderLogin').classList.add('hidden'); $('#adminLogin').classList.remove('hidden'); }
+  }
   $('#reloadBtn').onclick = () => run(async () => { await refresh(); toast('Up to date'); });
   $('[data-nav=admin]').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -567,11 +574,11 @@
   $$('.church-name').forEach(el => el.textContent = church);
   $$('.year').forEach(el => el.textContent = new Date().getFullYear());
   applyThemeLabels();
+  updateGoogleBtn();
 
   if (KIOSK) {
     document.body.classList.add('kiosk');
     document.title = 'Attendance · ' + church;
-    sessionStorage.removeItem('cp_tok'); sessionStorage.removeItem('cp_user'); // this tab never opens admin pages
     $('#loginView').classList.add('hidden'); $('#adminView').classList.remove('hidden');
     nav('#adminView', 'attendance');
     $('#kioskConnectBtn').onclick = async () => {
@@ -580,7 +587,7 @@
     if (DB.startKiosk()) run(refresh); else $('#kioskConnect').classList.remove('hidden');
     setTimeout(() => attName.focus(), 100);
   } else if (DB.restore()) {
-    showAdmin(JSON.parse(sessionStorage.getItem('cp_user')));
+    showAdmin(JSON.parse(localStorage.getItem('cp_user')));
     useCache();
     run(refresh);
   } else if (L.token) {
