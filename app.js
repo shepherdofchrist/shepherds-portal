@@ -16,7 +16,6 @@
   if (new URLSearchParams(location.search).has('kiosk')) sessionStorage.setItem('cp_kiosk_tab', '1');
   const KIOSK = sessionStorage.getItem('cp_kiosk_tab') === '1';
   const church = C.churchName || 'Church';
-  const fullName = C.fullName || church;
 
   /* ---------------- helpers ---------------- */
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -564,7 +563,7 @@
         <div class="lc-head"><span class="avatar">${esc(initial(l.name))}</span><div><strong>${esc(l.name)}</strong>
           <small>${[l.contact, l.age && l.age + ' yrs', l.gender].filter(Boolean).map(esc).join(' · ') || '&nbsp;'}</small></div>
           <span class="pill">${d ? d.names.length : 0}</span></div>
-        <div class="chips">${d && d.names.length ? d.names.map(n => `<span class="chip">${esc(n)}</span>`).join('') : '<span class="muted small">No disciples yet</span>'}</div>
+        <div class="chips">${d && d.names.length ? d.names.slice(0, 2).map(n => `<span class="chip">${esc(n)}</span>`).join('') + (d.names.length > 2 ? `<button type="button" class="chip more" data-ldisc="${i}" title="See all disciples">+${d.names.length - 2}</button>` : '') : '<span class="muted small">No disciples yet</span>'}</div>
         <div class="lc-foot"><span class="muted small">${acc ? '👤 ' + esc(acc.username) + ' · 🔑 ' + esc(acc.password) : 'No account'}</span>
           <span class="btns"><button class="btn ghost sm" data-ledit="${i}">Edit</button> <button class="btn ghost sm" data-lhist="${i}">View history</button> <button class="btn ghost sm" data-ldisc="${i}">Disciples</button> <button class="btn ghost sm" data-lreset="${i}">Reset login</button> <button class="btn danger sm" data-ldel="${i}">Remove</button></span></div>
       </div>`; }).join('') : '<div class="card"><p class="empty">No leaders yet.</p></div>';
@@ -694,9 +693,8 @@
   });
 
   /* ================= START ================= */
-  document.title = fullName;
+  document.title = church + ' · Ministry Portal';
   $$('.church-name').forEach(el => el.textContent = church);
-  $$('.login-foot .church-name').forEach(el => el.textContent = fullName);
   $$('.year').forEach(el => el.textContent = new Date().getFullYear());
   applyThemeLabels();
   updateGoogleBtn();

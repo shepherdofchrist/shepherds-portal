@@ -2,7 +2,7 @@
    See SETUP-GUIDE.md for how to get each value. */
 window.CHURCH_CONFIG = {
   churchName: 'Shepherd of Christ',
-  // Full name, shown in the browser tab and page footer
+  // Full name (not shown on the site for now)
   fullName: "Shepherds of Christ's Great Commission Global Outreaches",
 
   // From Google Cloud Console (APIs & Services > Credentials)
